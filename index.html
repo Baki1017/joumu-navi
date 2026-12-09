@@ -636,12 +636,24 @@ const kanaSrc=k=>`首都高神奈川線 ${f1(k)}km（湾岸線は湾岸環八・
 // 2026-12-06 日報：幡ヶ谷入口→臨海副都心出口 760円／空港中央東入口→初台南出口 深夜830円（通常1,040円）／初台南入口→空港中央西出口 深夜660円（通常820円）
 // 「入口|出口」の向きで探し、なければ逆向きを使う。向きで料金が違う区間は両方の向きを書く
 const OBS={"渋谷|向島":770,"渋谷|東京":470,"外苑|戸越":600,"霞が関|高島平":860,"一之江|錦糸町":450,"中野長者橋|新郷":930,
-  "幡ヶ谷|臨海副都心":760,"空港中央|初台南":1040,"初台南|空港中央":820};
+  "幡ヶ谷|臨海副都心":760,"空港中央|初台南":1040,"初台南|空港中央":820,
+  // 2026-12-07 日報（山崎・新谷・大久保）
+  "芝公園|空港中央":640,"空港中央|西神田":850,"神田橋|早稲田":330,"神田橋|一之江":640,"霞が関|三軒茶屋":450,"霞が関|用賀":640,
+  "西神田|用賀":780,"本町|芝浦":400,"新宿|霞が関":400};
+// 深夜の実際の料金しか分からない区間（深夜はこの値、通常はこれを0.8で割った目安）
+// 2026-12-07 日報：神田橋外入口→中台出口 深夜540円
+const OBS_N={"神田橋|中台":540};
 // 京葉道路の都内側（一之江〜京葉市川）を通るとき、早見表の京葉道路の料金に足す分。
 // 2026-12-04 日報：船橋本線(上)→首都高7号接続 360円（会社負担・深夜割引なし）。早見表は京葉市川から 250円 なので差の 110円
 const KEIYO_TOKYO_ADD=110;
 const obsToll=(a,b)=>OBS[a+"|"+b]??OBS[b+"|"+a]??null;
-function sToll(a,b,km,night){const o=obsToll(a,b);return o!=null?(night?r10(o*0.8):o):shutokoToll(km,night)}
+const obsNight=(a,b)=>OBS_N[a+"|"+b]??OBS_N[b+"|"+a]??null;
+function sToll(a,b,km,night){const o=obsToll(a,b);if(o!=null)return night?r10(o*0.8):o;
+  const on=obsNight(a,b);if(on!=null)return night?on:r10(on/0.8);return shutokoToll(km,night)}
+// 京葉道路の船橋本線料金所：首都高7号接続（一之江）から3.8km・360円（深夜割引なし）。
+// 料金所の先は日報に出ないので、控除は料金所までの3.8kmだけ。空車なら360円を会社負担
+// 2026-12-04・12-07 日報：首都高7号接続⇔船橋本線 3.8km 360円（空車は会社負担 360円）
+const FUNABASHI={name:"船橋本線",km:3.8,toll:360};
 function hayamiHits(ic){
   const out=[],K=key(ic.name);
   HAYAMI.forEach(R=>R.roads.forEach((rd,gi)=>rd.rows.forEach(r=>{if(key(r[0])===K)out.push({R,gi,rd,r})})));
@@ -678,6 +690,17 @@ function planFor(a,b){
     }
   }
   if(cands.length){cands.sort((p,q)=>p.km-q.km);return cands[0]}
+  if(a.name===FUNABASHI.name||b.name===FUNABASHI.name){
+    const o=a.name===FUNABASHI.name?b:a, F=FUNABASHI;
+    if(o.name===F.name)return null;
+    const g=o.name==="一之江"?null:(a===o?shortest(nodeOf(o),"一之江"):shortest("一之江",nodeOf(o)));
+    if(o.name!=="一之江"&&!g)return null;
+    const s=g?g.s:0, sD=g?sToll(g.sA,g.sB,s,false):0, sN=g?sToll(g.sA,g.sB,s,true):0;
+    const items=[];if(s)items.push({name:"首都高",day:sD,night:sN});
+    items.push({name:"京葉道路 首都高7号接続⇔船橋本線",day:F.toll,night:F.toll});
+    return {km:Math.round((s+F.km)*10)/10,s,n:F.km,k:0,roads:["京葉道路"],day:sD+F.toll,night:sN+F.toll,priced:true,unpriced:[],items,
+      auto:true,autoLabel:"日報で確認（船橋本線まで会社負担）",cap:F.toll,capNight:F.toll,src:"京葉道路・首都高7号接続⇔船橋本線（料金所の先は控除なし）"};
+  }
   const r=shortest(nodeOf(a),nodeOf(b)); if(!r)return null;
   const sD=sToll(r.sA,r.sB,r.s,false), sN=sToll(r.sA,r.sB,r.s,true);
   const kp=r.k>0?{auto:true,autoLabel:"帰路一覧で判定（首都高神奈川線）",cap:kanaCap(r.k,false),capNight:kanaCap(r.k,true),src:kanaSrc(r.k)}:{};
@@ -760,7 +783,7 @@ TOKYO.forEach(([road,list])=>list.forEach(nm=>addIC(nm,road,true)));
  ["首都高 B 湾岸線（千葉）",["舞浜","浦安","千鳥町"]],
  ["首都高 5号池袋線（埼玉）",["戸田南","戸田"]],["首都高 S1 川口線（埼玉）",["新郷","安行","新井宿"]],
  ["首都高 K1 横羽線",["大師","浜川崎","浅田","汐入","生麦","守屋町","子安","東神奈川","横浜駅東口","みなとみらい","横浜公園"]]].forEach(([road,list])=>list.forEach(nm=>addIC(nm,road,false)));
-[["湾岸市川","東関東自動車道"],["京葉市川","京葉道路"],["京葉JCT","東京外環自動車道"],["川崎浮島JCT","アクアライン"],["三郷","常磐自動車道"],["宮野木JCT","東関東自動車道"],["木更津JCT","館山自動車道"],["大栄JCT","圏央道"],["千葉東JCT","京葉道路"]].forEach(([a,b])=>addIC(a,b));
+[["船橋本線","京葉道路"],["湾岸市川","東関東自動車道"],["京葉市川","京葉道路"],["京葉JCT","東京外環自動車道"],["川崎浮島JCT","アクアライン"],["三郷","常磐自動車道"],["宮野木JCT","東関東自動車道"],["木更津JCT","館山自動車道"],["大栄JCT","圏央道"],["千葉東JCT","京葉道路"]].forEach(([a,b])=>addIC(a,b));
 KM_ROUTES.forEach(R=>R.roads.forEach(rd=>rd.rows.forEach(r=>addIC(r[0],stripParen(rd.road)))));
 [["川口JCT","東北自動車道"],["三郷JCT","東京外環自動車道"],["狩場","横浜横須賀道路"],["並木","横浜横須賀道路"]].forEach(([x,y])=>addIC(x,y));
 
